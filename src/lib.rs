@@ -16,10 +16,32 @@
 //! > A runtime is a function from context to value with an inverse,
 //! > advanced by a clock that processes async I/O while projecting
 //! > a sync view.
+//!
+//! # Example
+//!
+//! ```
+//! use quilt_vm::QuiltVM;
+//! use std::collections::HashMap;
+//!
+//! let mut vm = QuiltVM::new();
+//!
+//! // BIND: make a thing.
+//! let stats: HashMap<String, String> = [("hp".into(), "42".into())]
+//!     .iter().cloned().collect();
+//! vm.bind("hero", stats);
+//!
+//! // LINK: connect things.
+//! vm.bind("orc", HashMap::<String, String>::new());
+//! vm.link("hero", "orc", "near");
+//!
+//! // VIEW: project for a viewer.
+//! let hero = vm.view("hero", "anyone").unwrap();
+//! let map = hero.downcast_ref::<HashMap<String, String>>().unwrap();
+//! assert_eq!(map.get("hp"), Some(&"42".to_string()));
+//! ```
 
 use std::any::Any;
 use std::collections::HashMap;
-use std::time::Duration;
 
 /// A thing in the VM. The unit of composition.
 pub struct Thing {
@@ -111,7 +133,7 @@ impl QuiltVM {
         forward: Box<dyn FnMut(&mut Thing)>,
         inverse: Box<dyn FnMut(&mut Thing)>,
     ) {
-        let thing = self.things.get_mut(target).expect("target not found");
+        let _thing = self.things.get_mut(target).expect("target not found");
         let effect = Effect { target: target.to_string(), forward, inverse };
         let effect_for_run = Effect {
             target: target.to_string(),
@@ -277,17 +299,17 @@ mod tests {
             ("hp".to_string(), "50".to_string()),
         ].iter().cloned().collect();
         vm.bind("orc:1", orc);
-        let gandalf: HashMap<String, i32> = [
+        let gandalf: HashMap<String, String> = [
             ("name".to_string(), "Gandalf".to_string()),
-            ("perception".to_string(), 15),
+            ("perception".to_string(), "15".to_string()),
         ].iter().cloned().collect();
         vm.bind("player:gandalf", gandalf);
         vm.link("player:gandalf", "orc:1", "near");
         // The perception check would be a VIEW with projection
         // (full implementation would project; here we verify the bind+link)
         let player = vm.view("player:gandalf", "anyone").unwrap();
-        let player_map = player.downcast_ref::<HashMap<String, i32>>().unwrap();
-        assert_eq!(player_map.get("perception"), Some(&15));
+        let player_map = player.downcast_ref::<HashMap<String, String>>().unwrap();
+        assert_eq!(player_map.get("perception"), Some(&"15".to_string()));
     }
 
     #[test]

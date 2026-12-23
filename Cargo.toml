@@ -1,9 +1,14 @@
 [package]
 name = "quilt-vm"
 version = "0.1.0"
-description = "The 5-opcode Quilt VM in Rust. Foundation for cells, plugins, sheets, MUDs, TTRPGs, and the bay dance."
+description = "The 5-opcode Quilt VM: BIND, LINK, EFFECT, VIEW, TICK. Foundation for cells, plugins, spreadsheets, MUDs, TTRPGs, and the bay dance."
 license = "MIT"
 authors = ["SuperInstance"]
+repository = "https://github.com/SuperInstance/quilt-vm-rust"
+documentation = "https://docs.rs/quilt-vm"
+readme = "README.md"
+keywords = ["quilt", "vm", "cellular", "runtime", "opcode"]
+categories = ["virtualization", "simulation"]
 edition = "2021"
 
 [lib]
