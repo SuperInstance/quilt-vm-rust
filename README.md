@@ -23,7 +23,7 @@ cargo run --release   # runs the gold demo: 8 polyformalisms
 
 The gold demo prints eight lines — the bathy reading, the Cordis
 plugin, the spreadsheet, the MUD character, the TTRPG
-perception check, the bay dance, the chat agent, the cowboy.
+perception check, the bay dance, the cowboy, the bus.
 They show the shape of each idea; the demo does not implement
 a spreadsheet or a game.
 The Rust port is **the workshop**.
