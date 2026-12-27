@@ -8,8 +8,8 @@
 //! 1. `BIND(name, value)` — make a thing
 //! 2. `LINK(a, b, type)` — connect things
 //! 3. `EFFECT(target, fn, inv)` — reversible transformation
-//! 4. `VIEW(target, viewer, projection)` — project for viewer
-//! 5. `TICK(dt)` — advance time, process pending I/O
+//! 4. `VIEW(target, viewer)` — read a value
+//! 5. `TICK(dt)` — advance time, run queued effects and due calls
 //!
 //! # The deepest level
 //!
@@ -32,9 +32,9 @@
 //!
 //! // LINK: connect things.
 //! vm.bind("orc", HashMap::<String, String>::new());
-//! vm.link("hero", "orc", "near");
+//! vm.link("hero", "orc", "near").unwrap();
 //!
-//! // VIEW: project for a viewer.
+//! // VIEW: read it back.
 //! let hero = vm.view("hero", "anyone").unwrap();
 //! let map = hero.downcast_ref::<HashMap<String, String>>().unwrap();
 //! assert_eq!(map.get("hp"), Some(&"42".to_string()));
@@ -56,14 +56,19 @@ pub struct Effect {
     pub inverse: Box<dyn FnMut(&mut Thing)>,
 }
 
+/// A subscriber to VM events.
+pub type Subscriber = Box<dyn Fn(&Event)>;
+/// A scheduled call and its time.
+pub type Scheduled = (Box<dyn FnMut(&mut QuiltVM)>, f64);
+
 /// The 5-opcode Quilt VM.
 pub struct QuiltVM {
     pub things: HashMap<String, Thing>,
     pub time: f64,
     pub pending_effects: Vec<Effect>,
     pub event_log: Vec<Event>,
-    pub subscribers: Vec<Box<dyn Fn(&Event)>>,
-    pub scheduled: HashMap<String, (Box<dyn FnMut(&mut QuiltVM)>, f64)>,
+    pub subscribers: Vec<Subscriber>,
+    pub scheduled: HashMap<String, Scheduled>,
 }
 
 #[derive(Clone, Debug)]
@@ -73,6 +78,12 @@ pub struct Event {
     pub target: String,
     pub old: Option<String>,
     pub new: Option<String>,
+}
+
+impl Default for QuiltVM {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl QuiltVM {
@@ -87,152 +98,165 @@ impl QuiltVM {
         }
     }
 
-    /// Opcode 1: BIND — make a thing.
+    /// Opcode 1: BIND — make a thing, or give an existing one a new value.
+    ///
+    /// Links are kept. The undo history of the old value is dropped, so a
+    /// later `dispose` does not run its inverses on the new one.
     pub fn bind<V: 'static>(&mut self, name: &str, value: V) {
-        self.things.insert(
-            name.to_string(),
-            Thing {
-                value: Some(Box::new(value)),
+        let thing = self.thing_mut(name);
+        thing.value = Some(Box::new(value));
+        thing.effects.clear();
+    }
+
+    fn thing_mut(&mut self, name: &str) -> &mut Thing {
+        self.things
+            .entry(name.to_string())
+            .or_insert_with(|| Thing {
+                value: None,
                 links: HashMap::new(),
                 effects: Vec::new(),
-            },
-        );
+            })
     }
 
     /// Opcode 2: LINK — connect a to b with a relation of type.
-    pub fn link(&mut self, a: &str, b: &str, type_: &str) {
-        // Ensure both exist
-        if !self.things.contains_key(a) {
-            self.things.insert(
-                a.to_string(),
-                Thing {
-                    value: None,
-                    links: HashMap::new(),
-                    effects: Vec::new(),
-                },
-            );
+    ///
+    /// `b` records the reverse relation as `!type`, so a type may not itself
+    /// start with `!`.
+    pub fn link(&mut self, a: &str, b: &str, type_: &str) -> Result<(), String> {
+        if type_.starts_with('!') {
+            return Err(format!("relation {type_:?} may not start with '!'"));
         }
-        if !self.things.contains_key(b) {
-            self.things.insert(
-                b.to_string(),
-                Thing {
-                    value: None,
-                    links: HashMap::new(),
-                    effects: Vec::new(),
-                },
-            );
-        }
-        self.things
-            .get_mut(a)
-            .unwrap()
+        self.thing_mut(a)
             .links
             .entry(type_.to_string())
-            .or_insert_with(Vec::new)
+            .or_default()
             .push(b.to_string());
-        // Reverse link
-        let reverse_type = format!("!{}", type_);
-        self.things
-            .get_mut(b)
-            .unwrap()
+        self.thing_mut(b)
             .links
-            .entry(reverse_type)
-            .or_insert_with(Vec::new)
+            .entry(format!("!{type_}"))
+            .or_default()
             .push(a.to_string());
+        Ok(())
     }
 
-    /// Opcode 3: EFFECT — run fn on target, keep inv to undo.
+    /// Opcode 3: EFFECT — queue `forward` to run on `target` at the next tick,
+    /// and keep `inverse` to undo it on `dispose`.
     pub fn effect(
         &mut self,
         target: &str,
         forward: Box<dyn FnMut(&mut Thing)>,
         inverse: Box<dyn FnMut(&mut Thing)>,
-    ) {
-        let _thing = self.things.get_mut(target).expect("target not found");
-        let effect = Effect {
+    ) -> Result<(), String> {
+        if !self.things.contains_key(target) {
+            return Err(format!("target {target:?} not found"));
+        }
+        self.pending_effects.push(Effect {
             target: target.to_string(),
             forward,
             inverse,
-        };
-        let effect_for_run = Effect {
-            target: target.to_string(),
-            forward: effect.forward,
-            inverse: effect.inverse,
-        };
-        // Run the forward effect
-        // (in Rust we need to be careful with borrow checker; the user calls dispose later)
-        // For now, just queue it
-        self.pending_effects.push(effect_for_run);
+        });
+        Ok(())
     }
 
-    /// Opcode 4: VIEW — project target's value for viewer.
+    /// Opcode 4: VIEW — read a target's value. The viewer is accepted but not
+    /// used: every viewer sees the same value.
     pub fn view(&self, target: &str, _viewer: &str) -> Option<&dyn Any> {
         self.things
             .get(target)
             .and_then(|t| t.value.as_ref().map(|v| v.as_ref()))
     }
 
-    /// Opcode 5: TICK — advance time, process pending I/O.
-    pub fn tick(&mut self, dt: f64) {
-        self.time += dt;
-        // Process pending effects
-        let effects: Vec<Effect> = self.pending_effects.drain(..).collect();
-        for mut effect in effects {
-            if let Some(thing) = self.things.get_mut(&effect.target) {
-                (effect.forward)(thing);
-            }
-            self.event_log.push(Event {
-                ts: self.time,
-                kind: "effect.applied".to_string(),
-                target: effect.target.clone(),
-                old: None,
-                new: None,
-            });
+    /// Opcode 5: TICK — advance time, run queued effects, then the scheduled
+    /// calls that are due (earliest first). `dt` must be finite and not
+    /// negative.
+    pub fn tick(&mut self, dt: f64) -> Result<(), String> {
+        let now = self.time + dt;
+        if !(dt >= 0.0 && now.is_finite()) {
+            return Err(format!("cannot advance the clock by {dt}"));
         }
-        // Fire scheduled perception checks
-        let now = self.time;
-        let due: Vec<String> = self
+        self.time = now;
+        for mut effect in std::mem::take(&mut self.pending_effects) {
+            // `things` is public: the target may have been removed.
+            let Some(thing) = self.things.get_mut(&effect.target) else {
+                self.emit("effect.dropped", &effect.target);
+                continue;
+            };
+            (effect.forward)(thing);
+            let target = effect.target.clone();
+            thing.effects.push(effect);
+            self.emit("effect.applied", &target);
+        }
+        let mut due: Vec<(f64, String)> = self
             .scheduled
             .iter()
             .filter(|(_, (_, at))| *at <= now)
-            .map(|(k, _)| k.clone())
+            .map(|(k, (_, at))| (*at, k.clone()))
             .collect();
-        for key in due {
-            if let Some((mut f, _)) = self.scheduled.remove(&key) {
-                f(self);
-            }
+        due.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        // Take them all out first, so a call that schedules again waits.
+        let calls: Vec<_> = due
+            .iter()
+            .filter_map(|(_, k)| self.scheduled.remove(k))
+            .collect();
+        for (mut f, _) in calls {
+            f(self);
         }
-        // Notify subscribers
-        let event = Event {
-            ts: self.time,
-            kind: "tick".to_string(),
-            target: String::new(),
-            old: None,
-            new: None,
-        };
+        let event = self.event("tick", "");
         for sub in &self.subscribers {
             sub(&event);
         }
+        Ok(())
     }
 
-    /// Dispose a target: run all its effects in REVERSE order (LIFO).
+    fn event(&self, kind: &str, target: &str) -> Event {
+        Event {
+            ts: self.time,
+            kind: kind.to_string(),
+            target: target.to_string(),
+            old: None,
+            new: None,
+        }
+    }
+
+    /// Log an event and tell the subscribers.
+    fn emit(&mut self, kind: &str, target: &str) {
+        let event = self.event(kind, target);
+        for sub in &self.subscribers {
+            sub(&event);
+        }
+        self.event_log.push(event);
+    }
+
+    /// Dispose a target: forget its queued effects, run the inverses of the
+    /// applied ones in REVERSE order (LIFO), and drop its value.
     pub fn dispose(&mut self, target: &str) {
+        self.pending_effects.retain(|e| e.target != target);
         if let Some(thing) = self.things.get_mut(target) {
-            // Run inverses in REVERSE order (LIFO)
-            let effects_count = thing.effects.len();
-            for i in (0..effects_count).rev() {
-                let mut effect = thing.effects.remove(i);
+            while let Some(mut effect) = thing.effects.pop() {
                 (effect.inverse)(thing);
             }
             thing.value = None;
         }
     }
 
-    /// Schedule a perception check at time `at`.
-    pub fn schedule<F: FnMut(&mut QuiltVM) + 'static>(&mut self, target: &str, f: F, at: f64) {
+    /// Schedule one call at time `at`, under a name not already scheduled.
+    pub fn schedule<F: FnMut(&mut QuiltVM) + 'static>(
+        &mut self,
+        target: &str,
+        f: F,
+        at: f64,
+    ) -> Result<(), String> {
+        if !at.is_finite() {
+            return Err(format!("time {at} is not finite"));
+        }
+        if self.scheduled.contains_key(target) {
+            return Err(format!("{target:?} is already scheduled"));
+        }
         self.scheduled.insert(target.to_string(), (Box::new(f), at));
+        Ok(())
     }
 
-    /// Subscribe to events.
+    /// Subscribe to events: each applied or dropped effect, and each tick.
     pub fn subscribe<F: Fn(&Event) + 'static>(&mut self, f: F) {
         self.subscribers.push(Box::new(f));
     }
@@ -268,7 +292,8 @@ mod tests {
         let mut vm = QuiltVM::new();
         vm.bind("logger:0", 0_i32);
         vm.bind("config:main", 0_i32);
-        vm.link("logger:0", "config:main", "coeffect:config");
+        vm.link("logger:0", "config:main", "coeffect:config")
+            .unwrap();
         let logger = vm.things.get("logger:0").unwrap();
         assert!(logger
             .links
@@ -287,7 +312,7 @@ mod tests {
     fn test_quilt_cell() {
         let mut vm = QuiltVM::new();
         vm.bind("bathy:0", 4.2_f64);
-        vm.link("bathy:0", "tide:current", "depends_on");
+        vm.link("bathy:0", "tide:current", "depends_on").unwrap();
         let v = vm.view("bathy:0", "anyone").unwrap();
         assert!(v.downcast_ref::<f64>().is_some());
     }
@@ -297,7 +322,8 @@ mod tests {
         let mut vm = QuiltVM::new();
         vm.bind("logger:0", "hello".to_string());
         vm.bind("config:main", "json".to_string());
-        vm.link("logger:0", "config:main", "coeffect:config");
+        vm.link("logger:0", "config:main", "coeffect:config")
+            .unwrap();
         let v = vm.view("logger:0", "anyone").unwrap();
         assert_eq!(v.downcast_ref::<String>().unwrap(), "hello");
     }
@@ -308,8 +334,8 @@ mod tests {
         vm.bind("A1", 10_i32);
         vm.bind("A2", 20_i32);
         vm.bind("B1", 0_i32);
-        vm.link("B1", "A1", "depends_on");
-        vm.link("B1", "A2", "depends_on");
+        vm.link("B1", "A1", "depends_on").unwrap();
+        vm.link("B1", "A2", "depends_on").unwrap();
         let a1 = *vm.view("A1", "any").unwrap().downcast_ref::<i32>().unwrap();
         let a2 = *vm.view("A2", "any").unwrap().downcast_ref::<i32>().unwrap();
         assert_eq!(a1 + a2, 30);
@@ -334,7 +360,7 @@ mod tests {
         .cloned()
         .collect();
         vm.bind("player:gandalf", gandalf);
-        vm.link("player:gandalf", "orc:1", "near");
+        vm.link("player:gandalf", "orc:1", "near").unwrap();
         // The perception check would be a VIEW with projection
         // (full implementation would project; here we verify the bind+link)
         let player = vm.view("player:gandalf", "anyone").unwrap();
@@ -350,7 +376,7 @@ mod tests {
         vm.subscribe(move |_| {
             *count_clone.borrow_mut() += 1;
         });
-        vm.tick(1.0);
+        vm.tick(1.0).unwrap();
         assert_eq!(*count.borrow(), 1);
     }
 
@@ -361,12 +387,13 @@ mod tests {
         vm.bind("bathy:0", 4.2_f64);
         // 2. Cordis plugin
         vm.bind("logger:0", "hello".to_string());
-        vm.link("logger:0", "config:main", "coeffect:config");
+        vm.link("logger:0", "config:main", "coeffect:config")
+            .unwrap();
         // 3. Spreadsheet
         vm.bind("A1", 10_i32);
         vm.bind("A2", 20_i32);
-        vm.link("B1", "A1", "depends_on");
-        vm.link("B1", "A2", "depends_on");
+        vm.link("B1", "A1", "depends_on").unwrap();
+        vm.link("B1", "A2", "depends_on").unwrap();
         // 4. MUD room
         vm.bind("room:1", "Forbidden Chamber".to_string());
         // 5. TTRPG player
@@ -384,7 +411,7 @@ mod tests {
             *event_count_clone.borrow_mut() += 1;
         });
         // TICK
-        vm.tick(1.0);
+        vm.tick(1.0).unwrap();
         assert!(vm.things.len() >= 8);
         assert!(vm.time > 0.0);
     }

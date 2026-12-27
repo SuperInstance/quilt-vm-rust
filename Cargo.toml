@@ -1,6 +1,6 @@
 [package]
 name = "quilt-vm"
-version = "0.1.0"
+version = "0.2.0"
 description = "The 5-opcode Quilt VM: BIND, LINK, EFFECT, VIEW, TICK. Foundation for cells, plugins, spreadsheets, MUDs, TTRPGs, and the bay dance."
 license = "MIT"
 authors = ["SuperInstance"]

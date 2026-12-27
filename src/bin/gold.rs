@@ -17,7 +17,7 @@ fn main() {
 
     // 1. Quilt cell
     vm.bind("bathy:0", 4.2_f64);
-    vm.link("bathy:0", "tide:current", "depends_on");
+    vm.link("bathy:0", "tide:current", "depends_on").unwrap();
     println!(
         "[1] Quilt cell: bathy:0 = {:?}",
         vm.view("bathy:0", "anyone")
@@ -28,7 +28,8 @@ fn main() {
     // 2. Cordis plugin
     vm.bind("logger:0", "hello".to_string());
     vm.bind("config:main", "json".to_string());
-    vm.link("logger:0", "config:main", "coeffect:config");
+    vm.link("logger:0", "config:main", "coeffect:config")
+        .unwrap();
     println!(
         "[2] Cordis plugin: logger:0 = {:?}",
         vm.view("logger:0", "anyone")
@@ -40,8 +41,8 @@ fn main() {
     vm.bind("A1", 10_i32);
     vm.bind("A2", 20_i32);
     vm.bind("B1", 0_i32);
-    vm.link("B1", "A1", "depends_on");
-    vm.link("B1", "A2", "depends_on");
+    vm.link("B1", "A1", "depends_on").unwrap();
+    vm.link("B1", "A2", "depends_on").unwrap();
     let a1 = *vm.view("A1", "any").unwrap().downcast_ref::<i32>().unwrap();
     let a2 = *vm.view("A2", "any").unwrap().downcast_ref::<i32>().unwrap();
     println!("[3] Spreadsheet: B1 = A1 + A2 = {}", a1 + a2);
@@ -49,7 +50,7 @@ fn main() {
     // 4. MUD
     vm.bind("room:1", "Forbidden Chamber".to_string());
     vm.bind("user:1", "Aragorn".to_string());
-    vm.link("user:1", "room:1", "in");
+    vm.link("user:1", "room:1", "in").unwrap();
     println!(
         "[4] MUD: room:1 = {:?}",
         vm.view("room:1", "anyone")
@@ -65,7 +66,7 @@ fn main() {
 
     // 6. Bay boat
     vm.bind("boat:0", "north".to_string());
-    vm.link("boat:0", "bay", "in");
+    vm.link("boat:0", "bay", "in").unwrap();
     println!(
         "[6] Bay: boat:0 = {:?}, course = north",
         vm.view("boat:0", "anyone")
@@ -88,7 +89,7 @@ fn main() {
     vm.subscribe(move |_| {
         *count_clone.borrow_mut() += 1;
     });
-    vm.tick(1.0);
+    vm.tick(1.0).unwrap();
     println!("[8] Bus: {} events captured", *count.borrow());
 
     let elapsed = start.elapsed();
