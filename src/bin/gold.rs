@@ -1,9 +1,9 @@
 // quilt-gold — The gold demo in Rust.
 // Runs all 8 polyformalisms in 1 VM, hosted by 5 opcodes.
 
+use quilt_vm::QuiltVM;
 use std::collections::HashMap;
 use std::time::Instant;
-use quilt_vm::QuiltVM;
 
 fn main() {
     println!("======================================================================");
@@ -18,15 +18,23 @@ fn main() {
     // 1. Quilt cell
     vm.bind("bathy:0", 4.2_f64);
     vm.link("bathy:0", "tide:current", "depends_on");
-    println!("[1] Quilt cell: bathy:0 = {:?}", vm.view("bathy:0", "anyone")
-        .and_then(|v| v.downcast_ref::<f64>()).unwrap());
+    println!(
+        "[1] Quilt cell: bathy:0 = {:?}",
+        vm.view("bathy:0", "anyone")
+            .and_then(|v| v.downcast_ref::<f64>())
+            .unwrap()
+    );
 
     // 2. Cordis plugin
     vm.bind("logger:0", "hello".to_string());
     vm.bind("config:main", "json".to_string());
     vm.link("logger:0", "config:main", "coeffect:config");
-    println!("[2] Cordis plugin: logger:0 = {:?}",
-        vm.view("logger:0", "anyone").and_then(|v| v.downcast_ref::<String>()).unwrap());
+    println!(
+        "[2] Cordis plugin: logger:0 = {:?}",
+        vm.view("logger:0", "anyone")
+            .and_then(|v| v.downcast_ref::<String>())
+            .unwrap()
+    );
 
     // 3. Spreadsheet
     vm.bind("A1", 10_i32);
@@ -42,8 +50,12 @@ fn main() {
     vm.bind("room:1", "Forbidden Chamber".to_string());
     vm.bind("user:1", "Aragorn".to_string());
     vm.link("user:1", "room:1", "in");
-    println!("[4] MUD: room:1 = {:?}",
-        vm.view("room:1", "anyone").and_then(|v| v.downcast_ref::<String>()).unwrap());
+    println!(
+        "[4] MUD: room:1 = {:?}",
+        vm.view("room:1", "anyone")
+            .and_then(|v| v.downcast_ref::<String>())
+            .unwrap()
+    );
 
     // 5. TTRPG
     let mut gandalf: HashMap<String, i32> = HashMap::new();
@@ -54,12 +66,20 @@ fn main() {
     // 6. Bay boat
     vm.bind("boat:0", "north".to_string());
     vm.link("boat:0", "bay", "in");
-    println!("[6] Bay: boat:0 = {:?}, course = north",
-        vm.view("boat:0", "anyone").and_then(|v| v.downcast_ref::<String>()).unwrap());
+    println!(
+        "[6] Bay: boat:0 = {:?}, course = north",
+        vm.view("boat:0", "anyone")
+            .and_then(|v| v.downcast_ref::<String>())
+            .unwrap()
+    );
 
     // 7. Cowboy's model
     vm.bind("model:PHI-4", 0.6_f64);
-    let wilson = *vm.view("model:PHI-4", "cowboy").unwrap().downcast_ref::<f64>().unwrap();
+    let wilson = *vm
+        .view("model:PHI-4", "cowboy")
+        .unwrap()
+        .downcast_ref::<f64>()
+        .unwrap();
     println!("[7] Cowboy: PHI-4 wilson_lb = {} (earned keep)", wilson);
 
     // 8. Bus

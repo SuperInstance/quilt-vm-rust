@@ -105,22 +105,36 @@ impl QuiltVM {
         if !self.things.contains_key(a) {
             self.things.insert(
                 a.to_string(),
-                Thing { value: None, links: HashMap::new(), effects: Vec::new() },
+                Thing {
+                    value: None,
+                    links: HashMap::new(),
+                    effects: Vec::new(),
+                },
             );
         }
         if !self.things.contains_key(b) {
             self.things.insert(
                 b.to_string(),
-                Thing { value: None, links: HashMap::new(), effects: Vec::new() },
+                Thing {
+                    value: None,
+                    links: HashMap::new(),
+                    effects: Vec::new(),
+                },
             );
         }
-        self.things.get_mut(a).unwrap().links
+        self.things
+            .get_mut(a)
+            .unwrap()
+            .links
             .entry(type_.to_string())
             .or_insert_with(Vec::new)
             .push(b.to_string());
         // Reverse link
         let reverse_type = format!("!{}", type_);
-        self.things.get_mut(b).unwrap().links
+        self.things
+            .get_mut(b)
+            .unwrap()
+            .links
             .entry(reverse_type)
             .or_insert_with(Vec::new)
             .push(a.to_string());
@@ -134,7 +148,11 @@ impl QuiltVM {
         inverse: Box<dyn FnMut(&mut Thing)>,
     ) {
         let _thing = self.things.get_mut(target).expect("target not found");
-        let effect = Effect { target: target.to_string(), forward, inverse };
+        let effect = Effect {
+            target: target.to_string(),
+            forward,
+            inverse,
+        };
         let effect_for_run = Effect {
             target: target.to_string(),
             forward: effect.forward,
@@ -148,7 +166,9 @@ impl QuiltVM {
 
     /// Opcode 4: VIEW — project target's value for viewer.
     pub fn view(&self, target: &str, _viewer: &str) -> Option<&dyn Any> {
-        self.things.get(target).and_then(|t| t.value.as_ref().map(|v| v.as_ref()))
+        self.things
+            .get(target)
+            .and_then(|t| t.value.as_ref().map(|v| v.as_ref()))
     }
 
     /// Opcode 5: TICK — advance time, process pending I/O.
@@ -170,7 +190,8 @@ impl QuiltVM {
         }
         // Fire scheduled perception checks
         let now = self.time;
-        let due: Vec<String> = self.scheduled
+        let due: Vec<String> = self
+            .scheduled
             .iter()
             .filter(|(_, (_, at))| *at <= now)
             .map(|(k, _)| k.clone())
@@ -207,12 +228,7 @@ impl QuiltVM {
     }
 
     /// Schedule a perception check at time `at`.
-    pub fn schedule<F: FnMut(&mut QuiltVM) + 'static>(
-        &mut self,
-        target: &str,
-        f: F,
-        at: f64,
-    ) {
+    pub fn schedule<F: FnMut(&mut QuiltVM) + 'static>(&mut self, target: &str, f: F, at: f64) {
         self.scheduled.insert(target.to_string(), (Box::new(f), at));
     }
 
@@ -254,9 +270,17 @@ mod tests {
         vm.bind("config:main", 0_i32);
         vm.link("logger:0", "config:main", "coeffect:config");
         let logger = vm.things.get("logger:0").unwrap();
-        assert!(logger.links.get("coeffect:config").unwrap().contains(&"config:main".to_string()));
+        assert!(logger
+            .links
+            .get("coeffect:config")
+            .unwrap()
+            .contains(&"config:main".to_string()));
         let config = vm.things.get("config:main").unwrap();
-        assert!(config.links.get("!coeffect:config").unwrap().contains(&"logger:0".to_string()));
+        assert!(config
+            .links
+            .get("!coeffect:config")
+            .unwrap()
+            .contains(&"logger:0".to_string()));
     }
 
     #[test]
@@ -297,12 +321,18 @@ mod tests {
         let orc: HashMap<String, String> = [
             ("hidden".to_string(), "true".to_string()),
             ("hp".to_string(), "50".to_string()),
-        ].iter().cloned().collect();
+        ]
+        .iter()
+        .cloned()
+        .collect();
         vm.bind("orc:1", orc);
         let gandalf: HashMap<String, String> = [
             ("name".to_string(), "Gandalf".to_string()),
             ("perception".to_string(), "15".to_string()),
-        ].iter().cloned().collect();
+        ]
+        .iter()
+        .cloned()
+        .collect();
         vm.bind("player:gandalf", gandalf);
         vm.link("player:gandalf", "orc:1", "near");
         // The perception check would be a VIEW with projection
@@ -340,7 +370,8 @@ mod tests {
         // 4. MUD room
         vm.bind("room:1", "Forbidden Chamber".to_string());
         // 5. TTRPG player
-        let player: HashMap<String, i32> = [("perception".to_string(), 15)].iter().cloned().collect();
+        let player: HashMap<String, i32> =
+            [("perception".to_string(), 15)].iter().cloned().collect();
         vm.bind("player:1", player);
         // 6. Boat
         vm.bind("boat:0", "north".to_string());
